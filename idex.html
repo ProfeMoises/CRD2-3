@@ -1,0 +1,1451 @@
+Claude terminó la respuesta
+
+pdf
+
+en base al manual adjunto en pdf, necesito que reconstruyas la plataforma del juego en html, css y javascript, para ser desplegado en github pages y practicar todo lo que se indica en el manual, y dame una guia completa de recomendaciones para poder tener el maximo de puntaje en esta fase
+9:06 p. m.
+
+Voy a construir el simulador completo del juego. Esto es un proyecto grande, así que lo haré como un archivo HTML completo con todos los roles y mecánicas del manual.
+Se ejecutaron 2 comandos, archivo leído
+Listo
+
+El simulador está listo. Descargalo y subilo directo a GitHub Pages (como index.html en tu repo). Incluye todo el flujo del manual: lobby, selección de roles, los 5 paneles de juego funcionales, sistema de puntaje en tiempo real y pantalla de resultados.
+Guía completa para el puntaje máximo
+Orden de arranque (primeros 2 minutos son clave)
+
+El equipo debe ejecutar estas tareas en paralelo, no en secuencia:
+
+Aerogenerador → empieza a entrenar el modelo IA de inmediato. Son ~15 pasos pero rápidos. Usá gestos muy distintos (ej: puño cerrado vs mano abierta) para que el modelo sea preciso.
+
+Panel de control → lee el modelo del transformador (ej: TX-90) y se lo dice al técnico especialista al instante.
+
+Técnico especialista → abre la ficha de ese modelo, anota los 4 valores: grupo vectorial, potencia, valor de conversión y sistema de enfriamiento. Se los pasa al programador.
+
+Programador → carga esos valores en los bloques del transformador. No hace nada más hasta tener el modelo de IA exportado.
+
+Distribuidor → pone los sliders en 25% cada zona mientras espera que llegue energía.
+Los 4 puntos de mayor impacto en el puntaje
+
+1. Configurar el transformador rápido (+2 pts, replicable en fallas) Cada vez que el transformador se quema y reemplazás, podés ganar +2 pts configurándolo. Comunicación Panel → Técnico → Programador debe tomar menos de 60 segundos.
+
+2. Activar la subestación (+1 pt, una sola vez) Solo se puede ganar una vez, pero desbloquea la generación contínua de energía. Sin subestación no hay nada.
+
+3. Generación contínua de kW (+1 pt cada 1.000 kW) En 15 minutos con 200 kW constantes a 100% de eficiencia = 180.000 kW = 180 pts solo de generación. Mantener el aerogenerador orientado y el modelo conectado es la mayor fuente de puntos.
+
+4. Ciudad iluminada al final (+15 pts o −3 pts/zona) La diferencia entre las 4 zonas iluminadas vs ninguna es de +15 vs −12 = 27 puntos. Vale muchísimo. El distribuidor debe ir ajustando los sliders todo el tiempo, priorizando las zonas con mayor demanda (Lago: 40 u/s × 2.2 en evento = 88 u/s).
+Gestión de picos (la trampa más común)
+
+Cada 30–90 segundos llega una alerta ALR-02 (5 segundos de aviso). El flujo debe ser:
+
+    Panel avisa al programador: "¡Pico entrante!"
+    Programador baja el factor de conversión de 1.0 a ~0.6 antes de que llegue
+    Durante el pico se generan +150 kW extra → el transformador se sobrecargaría al 100%+
+    Pasado el pico, programador vuelve el factor a 1.0 o más alto si hay margen
+
+Con sistema ONAN tenés solo 15 segundos antes de que se queme. Con ONAF tenés 30. Si el técnico no identifica bien el sistema de enfriamiento, el programador no sabe cuánto tiempo tiene.
+Distribución óptima de energía
+
+Con batería llena y sin eventos activos: Centro 10%, Este 20%, Oeste 20%, Lago 50% (el lago necesita el doble que los demás). Con eventos: aumentá el slider de la zona en evento y bajá el de las zonas ya iluminadas.
+
+Los 3 generadores de emergencia son finitos — reservalos para cuando una zona cae al 0% durante un evento largo en el Lago, que es la zona de mayor demanda (×2.2).
+Penalizaciones que hay que evitar
+
+La penalización de −1 pt cada 30 segundos por zona sin energía se acumula rápido. Con 4 zonas oscuras desde el minuto 5 hasta el 15 = 10 minutos × 2 ptos/min × 4 zonas = −80 puntos. Esto puede aniquilar cualquier otro puntaje. La prioridad del distribuidor es que ninguna zona caiga por debajo del 85%.
+Vientos sin fronteras
+Código · HTML 
+¿Quieres recibir una notificación cuando Claude responda?
+
+
+Claude es IA y puede cometer errores. Por favor, verifica nuevamente las respuestas.
+Vientos sin fronteras · HTML
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vientos sin Fronteras — Copa Robótica Fase 2</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0a0e1a;color:#e0e8ff;min-height:100vh;overflow-x:hidden}
+:root{
+  --bg-dark:#0a0e1a;--bg-panel:#111827;--bg-card:#1a2235;--bg-card2:#1e293b;
+  --blue:#38bdf8;--green:#22c55e;--yellow:#facc15;--red:#f87171;--orange:#fb923c;
+  --purple:#a78bfa;--teal:#2dd4bf;--muted:#6b7280;--border:#2a3a55;
+}
+button{cursor:pointer;border:none;border-radius:6px;font-family:inherit;transition:all .15s}
+input[type=range]{width:100%;accent-color:var(--blue)}
+.hidden{display:none!important}
+ 
+/* HEADER */
+#header{background:var(--bg-panel);border-bottom:1px solid var(--border);padding:8px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:100}
+#header h1{font-size:15px;font-weight:700;color:var(--blue);flex:1}
+#score-display{font-size:18px;font-weight:700;color:var(--yellow)}
+#timer-display{font-size:16px;font-weight:700;background:#0f172a;border:1px solid var(--border);border-radius:6px;padding:4px 12px;color:var(--green)}
+#player-count{font-size:13px;color:var(--muted)}
+.btn-header{background:var(--bg-card);color:#e0e8ff;border:1px solid var(--border);padding:5px 12px;border-radius:6px;font-size:13px}
+.btn-header:hover{background:var(--bg-card2)}
+ 
+/* LOBBY */
+#lobby{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:90vh;gap:24px;padding:24px}
+#lobby h2{font-size:28px;font-weight:700;color:var(--blue)}
+#lobby p{color:var(--muted);max-width:480px;text-align:center;font-size:14px}
+.lobby-box{background:var(--bg-panel);border:1px solid var(--border);border-radius:12px;padding:24px;width:100%;max-width:500px}
+.player-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px}
+.player-row:last-child{border:none}
+.avatar{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex-shrink:0}
+.btn-start{background:var(--blue);color:#000;font-weight:700;padding:12px 32px;border-radius:8px;font-size:16px;width:100%;margin-top:16px}
+.btn-start:hover{background:#7dd3fc}
+ 
+/* ROLE SELECTION */
+#role-select{padding:24px;min-height:90vh}
+#role-select h2{text-align:center;margin-bottom:20px;color:var(--blue)}
+.role-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px;max-width:900px;margin:0 auto}
+.role-card{background:var(--bg-panel);border:2px solid var(--border);border-radius:12px;padding:20px;text-align:center;cursor:pointer;transition:all .2s}
+.role-card:hover{border-color:var(--blue);background:var(--bg-card)}
+.role-card.taken{border-color:var(--yellow);opacity:.7}
+.role-card.selected{border-color:var(--green);background:#052e16}
+.role-icon{font-size:36px;margin-bottom:8px}
+.role-name{font-weight:700;font-size:14px;margin-bottom:6px}
+.role-desc{font-size:12px;color:var(--muted);line-height:1.5}
+.btn-confirm-role{display:block;background:var(--green);color:#000;font-weight:700;padding:10px 28px;border-radius:8px;margin:20px auto 0;font-size:14px}
+ 
+/* MAIN GAME LAYOUT */
+#game{display:none;flex-direction:column;min-height:100vh}
+#game-body{display:grid;grid-template-columns:1fr;flex:1}
+.role-panel{display:none;flex-direction:column;gap:12px;padding:16px}
+.role-panel.active{display:flex}
+.panel-card{background:var(--bg-panel);border:1px solid var(--border);border-radius:10px;padding:14px}
+.panel-card h3{font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px}
+.info-label{font-size:11px;color:var(--muted);margin-bottom:2px}
+.info-value{font-size:20px;font-weight:700;color:var(--blue)}
+ 
+/* Wind compass */
+#compass{width:100px;height:100px;border-radius:50%;border:2px solid var(--border);position:relative;margin:0 auto;background:radial-gradient(circle,#1a2235,#0a0e1a)}
+.compass-dir{position:absolute;font-size:11px;font-weight:700;color:var(--muted)}
+.compass-dir.N{top:4px;left:50%;transform:translateX(-50%);color:var(--red)}
+.compass-dir.S{bottom:4px;left:50%;transform:translateX(-50%)}
+.compass-dir.E{right:6px;top:50%;transform:translateY(-50%)}
+.compass-dir.W{left:6px;top:50%;transform:translateY(-50%)}
+#compass-needle{position:absolute;top:50%;left:50%;width:2px;height:44px;background:var(--red);transform-origin:bottom center;margin-left:-1px;margin-top:-44px;border-radius:2px;transition:transform .5s ease}
+#compass-center{position:absolute;top:50%;left:50%;width:8px;height:8px;background:var(--muted);border-radius:50%;transform:translate(-50%,-50%)}
+ 
+/* Energy chart */
+#energy-chart-wrap{height:120px;position:relative;overflow:hidden}
+canvas#energy-canvas{width:100%;height:120px}
+ 
+/* Transformer */
+.bar-wrap{background:#0a0e1a;border-radius:4px;height:20px;overflow:hidden;position:relative;border:1px solid var(--border)}
+.bar-fill{height:100%;border-radius:4px;transition:width .3s;position:relative}
+.bar-fill.ok{background:var(--green)}
+.bar-fill.warn{background:var(--yellow)}
+.bar-fill.crit{background:var(--red)}
+ 
+/* Alerts */
+#alerts-box{background:#0a0e1a;border:1px solid var(--border);border-radius:8px;max-height:120px;overflow-y:auto;padding:8px;font-size:12px;font-family:monospace}
+.alert-item{padding:3px 6px;border-radius:4px;margin-bottom:4px;display:flex;align-items:center;gap:6px}
+.alert-item.alr{background:#1a1a00;color:var(--yellow)}
+.alert-item.err{background:#1a0000;color:var(--red)}
+.alert-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+ 
+/* AEROGENERADOR */
+#wind-turbine-svg{display:block;margin:0 auto}
+.turbine-orientation{text-align:center;font-size:24px;font-weight:700;color:var(--teal);margin:8px 0}
+.dir-buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.dir-btn{background:var(--bg-card);border:1px solid var(--border);color:#e0e8ff;padding:8px 4px;border-radius:6px;font-size:12px;font-weight:700}
+.dir-btn:hover{background:var(--bg-card2);border-color:var(--blue)}
+.dir-btn.active{background:#0c2a47;border-color:var(--blue);color:var(--blue)}
+.efficiency-badge{display:inline-block;padding:4px 16px;border-radius:20px;font-weight:700;font-size:14px;margin-top:8px}
+ 
+/* ML Training simulation */
+.ml-step{background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:8px}
+.ml-step.done{border-color:var(--green);background:#052e16}
+.ml-step h4{font-size:13px;font-weight:700;margin-bottom:6px}
+.btn-ml{background:var(--purple);color:#fff;padding:6px 14px;border-radius:6px;font-size:12px;margin-top:6px}
+.btn-ml:hover{opacity:.85}
+.gesture-preview{width:100%;height:60px;background:#0a0e1a;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:28px;border:1px solid var(--border);margin-top:6px}
+ 
+/* TÉCNICO */
+.file-tree{font-size:13px;font-family:monospace}
+.file-item{padding:6px 10px;cursor:pointer;border-radius:6px;display:flex;align-items:center;gap:8px;transition:background .15s}
+.file-item:hover{background:var(--bg-card)}
+.file-item.selected{background:#0c2a47;color:var(--blue)}
+.doc-viewer{background:#0a0e1a;border:1px solid var(--border);border-radius:8px;padding:14px;font-size:12px;font-family:monospace;line-height:1.7;min-height:150px;max-height:280px;overflow-y:auto}
+.doc-row{display:flex;gap:16px;border-bottom:1px solid var(--border);padding:5px 0}
+.doc-key{color:var(--muted);width:160px;flex-shrink:0}
+.doc-val{color:var(--green);font-weight:700}
+ 
+/* PROGRAMADOR */
+.block-palette{display:flex;flex-direction:column;gap:6px}
+.block{display:flex;align-items:center;gap:8px;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:12px}
+.block-label{background:#1d4ed8;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;white-space:nowrap}
+.block-label.orange{background:#c2410c}
+.block-label.green{background:#15803d}
+.block-label.purple{background:#7c3aed}
+select.block-select{background:#0a0e1a;border:1px solid var(--border);color:#e0e8ff;border-radius:4px;padding:3px 6px;font-size:11px}
+input.block-input{background:#0a0e1a;border:1px solid var(--border);color:var(--green);border-radius:4px;padding:3px 6px;font-size:11px;width:64px;text-align:center}
+.btn-program{background:var(--blue);color:#000;font-weight:700;padding:8px 20px;border-radius:6px;font-size:13px;margin-top:8px}
+.btn-program:hover{background:#7dd3fc}
+.status-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700}
+.status-chip.ok{background:#052e16;color:var(--green)}
+.status-chip.err{background:#1a0000;color:var(--red)}
+.status-chip.pend{background:#1a1a00;color:var(--yellow)}
+ 
+/* DISTRIBUIDOR */
+.city-map{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.zone-card{background:var(--bg-card);border:2px solid var(--border);border-radius:10px;padding:10px;transition:border-color .3s}
+.zone-card.illuminated{border-color:var(--green)}
+.zone-card.partial{border-color:var(--yellow)}
+.zone-card.critical{border-color:var(--red)}
+.zone-card.dark{border-color:#333;opacity:.6}
+.zone-name{font-weight:700;font-size:13px;margin-bottom:4px}
+.zone-coverage{font-size:18px;font-weight:700;margin-bottom:4px}
+.zone-demand{font-size:11px;color:var(--muted);margin-bottom:6px}
+.zone-slider{width:100%;margin-bottom:4px}
+.zone-status-dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:4px}
+.zone-status-dot.illuminated{background:var(--green)}
+.zone-status-dot.partial{background:var(--yellow)}
+.zone-status-dot.critical{background:var(--red)}
+.zone-status-dot.dark{background:#555}
+.battery-bar{height:200px;background:#0a0e1a;border:1px solid var(--border);border-radius:8px;position:relative;overflow:hidden;width:40px;margin:0 auto}
+.battery-fill{position:absolute;bottom:0;left:0;right:0;background:var(--green);transition:height .3s;border-radius:0 0 6px 6px}
+.battery-wrap{display:flex;flex-direction:column;align-items:center;gap:6px}
+.gen-btns{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.btn-gen{background:var(--orange);color:#000;font-weight:700;padding:6px 10px;border-radius:6px;font-size:12px}
+.btn-gen:hover{opacity:.85}
+.btn-gen:disabled{opacity:.4;cursor:not-allowed}
+ 
+/* MODAL */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:200}
+.modal{background:var(--bg-panel);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:480px;width:90%}
+.modal h3{font-size:18px;margin-bottom:12px;color:var(--blue)}
+.btn-close-modal{background:var(--bg-card);color:#e0e8ff;padding:8px 20px;border-radius:6px;margin-top:16px;border:1px solid var(--border)}
+ 
+/* Score screen */
+#score-screen{display:none;flex-direction:column;align-items:center;justify-content:center;min-height:90vh;gap:20px;padding:24px}
+.score-big{font-size:72px;font-weight:700;color:var(--yellow)}
+.score-breakdown{background:var(--bg-panel);border:1px solid var(--border);border-radius:12px;padding:20px;width:100%;max-width:500px}
+.score-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-size:14px}
+.score-row:last-child{border:none}
+.score-pos{color:var(--green);font-weight:700}
+.score-neg{color:var(--red);font-weight:700}
+.btn-play-again{background:var(--blue);color:#000;font-weight:700;padding:12px 32px;border-radius:8px;font-size:16px}
+ 
+/* Notifications */
+#notif-stack{position:fixed;top:60px;right:16px;z-index:150;display:flex;flex-direction:column;gap:8px;max-width:300px}
+.notif{padding:10px 14px;border-radius:8px;font-size:13px;font-weight:600;animation:slidein .3s ease;border-left:3px solid}
+.notif.info{background:#1a2a4a;border-color:var(--blue);color:var(--blue)}
+.notif.warn{background:#2a2a00;border-color:var(--yellow);color:var(--yellow)}
+.notif.danger{background:#2a0000;border-color:var(--red);color:var(--red)}
+.notif.success{background:#001a00;border-color:var(--green);color:var(--green)}
+@keyframes slidein{from{opacity:0;transform:translateX(20px)}to{opacity:1;transform:translateX(0)}}
+ 
+/* Tabs for mobile */
+.role-tabs{display:flex;gap:4px;overflow-x:auto;padding:8px 16px;background:var(--bg-panel);border-bottom:1px solid var(--border)}
+.role-tab{background:var(--bg-card);border:1px solid var(--border);color:var(--muted);padding:6px 14px;border-radius:6px;font-size:12px;white-space:nowrap;cursor:pointer}
+.role-tab.active{background:#0c2a47;border-color:var(--blue);color:var(--blue)}
+ 
+/* Responsive */
+@media(min-width:768px){
+  #game-body{grid-template-columns:1fr 1fr}
+  .role-panel.active{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+}
+@media(min-width:1100px){
+  #game-body{grid-template-columns:repeat(3,1fr)}
+}
+</style>
+</head>
+<body>
+ 
+<!-- HEADER (always visible during game) -->
+<div id="header" class="hidden">
+  <div id="header-logo">🌬️</div>
+  <h1>Vientos sin Fronteras</h1>
+  <div id="player-count">👥 <span id="hdr-players">5</span></div>
+  <div id="score-display">⭐ <span id="hdr-score">0</span> pts</div>
+  <div id="timer-display">⏱ <span id="hdr-timer">15:00</span></div>
+  <button class="btn-header" onclick="showRoleTab()">Cambiar rol</button>
+  <button class="btn-header" onclick="openHelp()">❓ Ayuda</button>
+</div>
+ 
+<!-- NOTIFICATION STACK -->
+<div id="notif-stack"></div>
+ 
+<!-- ======================== LOBBY ======================== -->
+<div id="lobby">
+  <h2>🌬️ Vientos sin Fronteras</h2>
+  <p>Fase 2 — Desafío remoto. El equipo debe poner en marcha una central de energía eólica para abastecer una ciudad.</p>
+  <div class="lobby-box">
+    <div style="font-size:13px;color:var(--muted);margin-bottom:12px">JUGADORES 5/5</div>
+    <div class="player-row"><div class="avatar" style="background:#1d4ed8">MS</div><span>Matías Sen</span><span style="margin-left:auto;color:var(--yellow);font-size:12px">(vos)</span></div>
+    <div class="player-row"><div class="avatar" style="background:#7c3aed">MG</div><span>Marcos Guzmán</span></div>
+    <div class="player-row"><div class="avatar" style="background:#c2410c">AG</div><span>Analía Gómez</span></div>
+    <div class="player-row"><div class="avatar" style="background:#0f766e">LC</div><span>Luis Cerezo</span></div>
+    <div class="player-row"><div class="avatar" style="background:#b45309">PR</div><span>Paula Rodríguez</span></div>
+    <button class="btn-start" onclick="startRoleSelection()">Iniciar partida</button>
+  </div>
+  <p style="font-size:12px;color:var(--muted)">💡 Recomendación: organicen los roles antes de iniciar</p>
+</div>
+ 
+<!-- ======================== ROLE SELECTION ======================== -->
+<div id="role-select" class="hidden">
+  <h2>Elegí tu rol</h2>
+  <div class="role-grid">
+    <div class="role-card" onclick="selectRole('panel')">
+      <div class="role-icon">🎛️</div>
+      <div class="role-name">Operario del Panel de Control</div>
+      <div class="role-desc">Coordinás el equipo. Ves dirección del viento, alertas y consumo del transformador.</div>
+    </div>
+    <div class="role-card" onclick="selectRole('aero')">
+      <div class="role-icon">🌀</div>
+      <div class="role-name">Operario del Aerogenerador</div>
+      <div class="role-desc">Entrenás el modelo de IA y orientás los aerogeneradores con gestos de la mano.</div>
+    </div>
+    <div class="role-card" onclick="selectRole('tecnico')">
+      <div class="role-icon">🔧</div>
+      <div class="role-name">Técnico Especialista</div>
+      <div class="role-desc">Buscás información técnica sobre transformadores y alertas del sistema.</div>
+    </div>
+    <div class="role-card" onclick="selectRole('prog')">
+      <div class="role-icon">💻</div>
+      <div class="role-name">Programador</div>
+      <div class="role-desc">Programás el aerogenerador, el transformador y la subestación con bloques.</div>
+    </div>
+    <div class="role-card" onclick="selectRole('dist')">
+      <div class="role-icon">⚡</div>
+      <div class="role-name">Distribuidor de Energía</div>
+      <div class="role-desc">Distribuís la energía a las zonas de la ciudad e intentás mantenerlas iluminadas.</div>
+    </div>
+  </div>
+  <button id="btn-confirm-role" class="btn-confirm-role hidden" onclick="confirmRole()">Ingresar al rol →</button>
+</div>
+ 
+<!-- ======================== MAIN GAME ======================== -->
+<div id="game">
+  <!-- ROLE TABS -->
+  <div class="role-tabs">
+    <button class="role-tab" id="tab-panel" onclick="switchView('panel')">🎛️ Panel</button>
+    <button class="role-tab" id="tab-aero" onclick="switchView('aero')">🌀 Aerogen.</button>
+    <button class="role-tab" id="tab-tecnico" onclick="switchView('tecnico')">🔧 Técnico</button>
+    <button class="role-tab" id="tab-prog" onclick="switchView('prog')">💻 Progr.</button>
+    <button class="role-tab" id="tab-dist" onclick="switchView('dist')">⚡ Distrib.</button>
+  </div>
+ 
+  <div id="game-body">
+ 
+    <!-- ===== PANEL DE CONTROL ===== -->
+    <div class="role-panel" id="view-panel">
+ 
+      <div class="panel-card">
+        <h3>🧭 Dirección del Viento</h3>
+        <div id="compass">
+          <span class="compass-dir N">N</span>
+          <span class="compass-dir S">S</span>
+          <span class="compass-dir E">E</span>
+          <span class="compass-dir W">O</span>
+          <div id="compass-needle"></div>
+          <div id="compass-center"></div>
+        </div>
+        <div style="text-align:center;margin-top:8px">
+          <div class="info-label">Dirección actual</div>
+          <div class="info-value" id="wind-dir-text">NE</div>
+        </div>
+      </div>
+ 
+      <div class="panel-card">
+        <h3>📈 Energía Generada (kW)</h3>
+        <div id="energy-chart-wrap"><canvas id="energy-canvas" width="300" height="120"></canvas></div>
+        <div style="margin-top:8px;display:flex;gap:16px">
+          <div><div class="info-label">Actual</div><div class="info-value" id="kw-current">0 kW</div></div>
+          <div><div class="info-label">Total acumulado</div><div class="info-value" id="kw-total" style="color:var(--teal)">0 kW</div></div>
+        </div>
+      </div>
+ 
+      <div class="panel-card">
+        <h3>🔌 Transformador</h3>
+        <div style="display:flex;justify-content:space-between;margin-bottom:8px">
+          <div><div class="info-label">Modelo activo</div><div style="font-weight:700;color:var(--orange)" id="transformer-model">TX-90</div></div>
+          <div id="transformer-status-chip" class="status-chip pend">No config.</div>
+        </div>
+        <div class="info-label">Consumo del transformador</div>
+        <div class="bar-wrap" style="margin-bottom:6px">
+          <div class="bar-fill ok" id="transformer-bar" style="width:0%"></div>
+        </div>
+        <div style="font-size:20px;font-weight:700" id="transformer-pct">0%</div>
+        <div style="margin-top:10px;display:flex;gap:8px">
+          <button style="background:#7c3aed;color:#fff;padding:6px 12px;border-radius:6px;font-size:12px" onclick="replaceTransformer()">Reemplazar transformador</button>
+        </div>
+      </div>
+ 
+      <div class="panel-card">
+        <h3>🔔 Subestación & Alertas</h3>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+          <div class="info-label">Subestación:</div>
+          <div id="substation-status" class="status-chip pend">⚪ Inactiva</div>
+        </div>
+        <div id="alerts-box">
+          <div style="color:var(--muted);font-size:12px">Sin alertas activas…</div>
+        </div>
+      </div>
+    </div>
+ 
+    <!-- ===== AEROGENERADOR ===== -->
+    <div class="role-panel" id="view-aero">
+      <div class="panel-card" id="aero-train-panel">
+        <h3>🤖 Entrenamiento del Modelo IA</h3>
+        <div id="ml-step-1" class="ml-step">
+          <h4>Paso 1 — Clase "izquierda"</h4>
+          <div class="gesture-preview" id="gesture1-preview">👈</div>
+          <p style="font-size:12px;color:var(--muted);margin-top:6px">Colocá la mano izquierda frente a la cámara y tomá 3-4 fotos del gesto.</p>
+          <button class="btn-ml" onclick="trainStep(1)">📸 Añadir muestras de la clase</button>
+        </div>
+        <div id="ml-step-2" class="ml-step">
+          <h4>Paso 2 — Clase "derecha"</h4>
+          <div class="gesture-preview" id="gesture2-preview">👉</div>
+          <p style="font-size:12px;color:var(--muted);margin-top:6px">Usá un gesto diferente al anterior.</p>
+          <button class="btn-ml" onclick="trainStep(2)">📸 Añadir muestras de la clase</button>
+        </div>
+        <div id="ml-step-3" class="ml-step">
+          <h4>Paso 3 — Entrenar y exportar</h4>
+          <p style="font-size:12px;color:var(--muted);margin-top:6px">Verificá que el modelo reconoce los gestos correctamente.</p>
+          <div id="ml-accuracy" style="font-size:13px;margin:8px 0">Precisión: <span style="color:var(--muted)">—</span></div>
+          <button class="btn-ml" onclick="trainModel()">🧠 Realizar entrenamiento</button>
+          <button class="btn-ml" id="btn-export-model" style="background:var(--green);color:#000;margin-top:6px;display:none" onclick="exportModel()">📤 Exportar modelo</button>
+        </div>
+        <div id="ml-status" style="margin-top:10px;text-align:center">
+          <span id="ml-status-chip" class="status-chip pend">Sin entrenar</span>
+        </div>
+      </div>
+ 
+      <div class="panel-card">
+        <h3>🌀 Control del Aerogenerador</h3>
+        <div style="text-align:center;margin-bottom:8px">
+          <svg id="wind-turbine-svg" width="100" height="100" viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="48" fill="#111827" stroke="#2a3a55"/>
+            <!-- compass labels -->
+            <text x="50" y="14" text-anchor="middle" fill="#f87171" font-size="11" font-weight="bold">N</text>
+            <text x="50" y="93" text-anchor="middle" fill="#6b7280" font-size="11">S</text>
+            <text x="90" y="54" text-anchor="middle" fill="#6b7280" font-size="11">E</text>
+            <text x="10" y="54" text-anchor="middle" fill="#6b7280" font-size="11">O</text>
+            <!-- turbine body -->
+            <g id="turbine-rotor" transform="rotate(0,50,50)">
+              <line x1="50" y1="50" x2="50" y2="15" stroke="#2dd4bf" stroke-width="3" stroke-linecap="round"/>
+              <line x1="50" y1="50" x2="50" y2="85" stroke="#2dd4bf" stroke-width="3" stroke-linecap="round"/>
+            </g>
+            <!-- directional indicator -->
+            <polygon id="turbine-pointer" points="50,8 46,18 54,18" fill="#38bdf8" transform="rotate(0,50,50)"/>
+            <circle cx="50" cy="50" r="5" fill="#e0e8ff"/>
+          </svg>
+        </div>
+        <div class="turbine-orientation" id="turbine-orientation-text">NE</div>
+        <div style="text-align:center;margin-bottom:8px">
+          <div class="info-label">Eficiencia actual</div>
+          <div id="efficiency-badge" class="efficiency-badge" style="background:#052e16;color:var(--green)">0%</div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px;text-align:center">El panel de control te dice la dirección del viento. Orientá el aerogenerador:</div>
+        <div class="dir-buttons">
+          <button class="dir-btn" onclick="orientTurbine('NO')">NO</button>
+          <button class="dir-btn" onclick="orientTurbine('N')">N</button>
+          <button class="dir-btn" onclick="orientTurbine('NE')">NE</button>
+          <button class="dir-btn" onclick="orientTurbine('O')">O</button>
+          <button class="dir-btn" onclick="orientTurbine('center')" style="background:#1a2235;border-color:#1a2235"></button>
+          <button class="dir-btn" onclick="orientTurbine('E')">E</button>
+          <button class="dir-btn" onclick="orientTurbine('SO')">SO</button>
+          <button class="dir-btn" onclick="orientTurbine('S')">S</button>
+          <button class="dir-btn" onclick="orientTurbine('SE')">SE</button>
+        </div>
+        <div style="margin-top:10px;text-align:center">
+          <span id="model-connected-chip" class="status-chip err">⚠ Modelo no conectado</span>
+        </div>
+      </div>
+    </div>
+ 
+    <!-- ===== TÉCNICO ESPECIALISTA ===== -->
+    <div class="role-panel" id="view-tecnico">
+      <div class="panel-card">
+        <h3>📁 Documentación técnica</h3>
+        <div class="file-tree" id="file-tree"></div>
+      </div>
+      <div class="panel-card">
+        <h3>📄 Visor de documentos</h3>
+        <div class="doc-viewer" id="doc-viewer">
+          <span style="color:var(--muted)">Doble click en un archivo para abrirlo…</span>
+        </div>
+      </div>
+      <div class="panel-card">
+        <h3>🚨 Alertas recibidas del panel</h3>
+        <div id="tech-alerts" style="font-size:13px;color:var(--muted)">Esperando alertas del operario del panel de control…</div>
+      </div>
+    </div>
+ 
+    <!-- ===== PROGRAMADOR ===== -->
+    <div class="role-panel" id="view-prog">
+      <div class="panel-card">
+        <h3>🌀 Aerogenerador <span id="aero-prog-status" class="status-chip pend" style="margin-left:8px">Esperando modelo</span></h3>
+        <div class="block-palette">
+          <div class="block">
+            <span class="block-label purple">si modelo</span>
+            <select class="block-select" id="prog-gesture1">
+              <option value="">— Clase —</option>
+              <option value="izquierda">izquierda</option>
+              <option value="derecha">derecha</option>
+            </select>
+            <span style="font-size:12px;color:var(--muted)">→ mover a la</span>
+            <select class="block-select" id="prog-dir1">
+              <option value="izquierda">izquierda</option>
+              <option value="derecha">derecha</option>
+            </select>
+          </div>
+          <div class="block">
+            <span class="block-label purple">si modelo</span>
+            <select class="block-select" id="prog-gesture2">
+              <option value="">— Clase —</option>
+              <option value="izquierda">izquierda</option>
+              <option value="derecha">derecha</option>
+            </select>
+            <span style="font-size:12px;color:var(--muted)">→ mover a la</span>
+            <select class="block-select" id="prog-dir2">
+              <option value="derecha">derecha</option>
+              <option value="izquierda">izquierda</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn-program" onclick="programAero()">▶ Programar aerogenerador</button>
+      </div>
+ 
+      <div class="panel-card">
+        <h3>🔌 Transformador <span id="transf-prog-status" class="status-chip pend" style="margin-left:8px">No configurado</span></h3>
+        <div class="block-palette">
+          <div class="block">
+            <span class="block-label orange">grupo vectorial</span>
+            <select class="block-select" id="prog-gv">
+              <option>Dyn11</option><option>Yyn0</option><option>Dd0</option><option>Yd1</option>
+            </select>
+          </div>
+          <div class="block">
+            <span class="block-label orange">potencia</span>
+            <input class="block-input" type="number" id="prog-potencia" placeholder="kVA" min="100" max="5000" value="500">
+            <span style="font-size:11px;color:var(--muted)">kVA</span>
+          </div>
+          <div class="block">
+            <span class="block-label orange">conversión</span>
+            <input class="block-input" type="number" id="prog-conv" step="0.1" min="0.1" max="3.0" value="1.0">
+            <span style="font-size:11px;color:var(--muted)">factor</span>
+          </div>
+          <div class="block">
+            <span class="block-label orange">enfriamiento</span>
+            <select class="block-select" id="prog-cooling">
+              <option>ONAN</option><option>ONAF</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn-program" onclick="programTransformer()">▶ Configurar transformador</button>
+        <div style="margin-top:8px">
+          <div class="info-label">Factor de conversión actual</div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+            <input type="range" min="0.1" max="2.5" step="0.1" value="1.0" id="conv-slider" oninput="updateConvFactor(this.value)" style="flex:1">
+            <span style="font-weight:700;color:var(--orange);min-width:36px" id="conv-display">1.0</span>
+          </div>
+        </div>
+      </div>
+ 
+      <div class="panel-card">
+        <h3>⚡ Subestación <span id="subst-prog-status" class="status-chip pend" style="margin-left:8px">Inactiva</span></h3>
+        <div class="block-palette">
+          <div class="block">
+            <span class="block-label green">transformador está activo</span>
+            <span style="font-size:12px;color:var(--muted);margin-left:4px">✓ condición</span>
+          </div>
+          <div class="block">
+            <span class="block-label green">activar subestación</span>
+          </div>
+        </div>
+        <button class="btn-program" onclick="activateSubstation()">▶ Activar subestación</button>
+      </div>
+    </div>
+ 
+    <!-- ===== DISTRIBUIDOR DE ENERGÍA ===== -->
+    <div class="role-panel" id="view-dist">
+      <div class="panel-card" style="display:flex;gap:12px;align-items:flex-start">
+        <div class="battery-wrap">
+          <div class="battery-bar">
+            <div class="battery-fill" id="battery-fill" style="height:0%"></div>
+          </div>
+          <div style="font-size:11px;font-weight:700;color:var(--green)" id="battery-level">0</div>
+          <div style="font-size:10px;color:var(--muted)">/100</div>
+        </div>
+        <div style="flex:1">
+          <h3 style="margin-bottom:8px">🔋 Batería Central</h3>
+          <div class="info-label">Carga/descarga por segundo</div>
+          <div id="battery-rate" style="font-size:14px;color:var(--teal);font-weight:700">+0 u/s</div>
+          <div style="margin-top:8px">
+            <h4 style="font-size:12px;color:var(--muted);margin-bottom:6px">GENERADORES DE EMERGENCIA</h4>
+            <div class="gen-btns">
+              <button class="btn-gen" id="gen-1" onclick="activateGen(1)">🔋 GEN-1</button>
+              <button class="btn-gen" id="gen-2" onclick="activateGen(2)">🔋 GEN-2</button>
+              <button class="btn-gen" id="gen-3" onclick="activateGen(3)">🔋 GEN-3</button>
+            </div>
+          </div>
+        </div>
+      </div>
+ 
+      <div class="panel-card">
+        <h3>🏙️ Zonas de la Ciudad</h3>
+        <div class="city-map" id="city-map"></div>
+      </div>
+    </div>
+ 
+  </div><!-- end game-body -->
+</div><!-- end game -->
+ 
+<!-- ======================== SCORE SCREEN ======================== -->
+<div id="score-screen">
+  <div style="font-size:22px;font-weight:700;color:var(--yellow)">🏆 Partida finalizada</div>
+  <div class="score-big" id="final-score-big">0</div>
+  <div style="color:var(--muted)">puntos</div>
+  <div class="score-breakdown" id="score-breakdown"></div>
+  <button class="btn-play-again" onclick="restartGame()">🔄 Jugar de nuevo</button>
+</div>
+ 
+<!-- HELP MODAL -->
+<div id="help-modal" class="modal-bg hidden">
+  <div class="modal">
+    <h3>📖 Guía rápida de roles</h3>
+    <div style="font-size:13px;line-height:1.8;color:var(--muted)">
+      <b style="color:#e0e8ff">🎛️ Panel:</b> vigilá dirección del viento, modelo del transformador, alertas y consumo.<br>
+      <b style="color:#e0e8ff">🌀 Aerogen.:</b> entrenás la IA y orientás el molino según el viento.<br>
+      <b style="color:#e0e8ff">🔧 Técnico:</b> buscás la ficha del transformador y el significado de las alertas.<br>
+      <b style="color:#e0e8ff">💻 Programador:</b> configurás transformador, subestación y aerogenerador. Ajustás factor durante picos.<br>
+      <b style="color:#e0e8ff">⚡ Distribuidor:</b> distribuís energía con sliders. Usá generadores de emergencia con cuidado.
+    </div>
+    <button class="btn-close-modal" onclick="document.getElementById('help-modal').classList.add('hidden')">Cerrar</button>
+  </div>
+</div>
+ 
+<script>
+// =====================================================================
+// GAME STATE
+// =====================================================================
+const DIRS = ['N','NE','E','SE','S','SO','O','NO'];
+const DIR_ANGLES = {N:0,NE:45,E:90,SE:135,S:180,SO:225,O:270,NO:315};
+const ZONE_DEFS = [
+  {id:'centro',name:'Centro',demand:15,event:false,mult:1.0,color:'#1d4ed8'},
+  {id:'este',name:'Este',demand:25,event:true,mult:1.6,color:'#7c3aed'},
+  {id:'oeste',name:'Oeste',demand:25,event:true,mult:1.6,color:'#0f766e'},
+  {id:'lago',name:'Lago',demand:40,event:true,mult:2.2,color:'#b45309'},
+];
+ 
+const TRANSFORMER_MODELS = {
+  'TX-90':  {gv:'Dyn11', potencia:500,  conv:1.0, cooling:'ONAN'},
+  'TX-120': {gv:'Yyn0',  potencia:1000, conv:1.2, cooling:'ONAF'},
+  'TX-200': {gv:'Dd0',   potencia:750,  conv:0.8, cooling:'ONAN'},
+  'TX-350': {gv:'Yd1',   potencia:2000, conv:1.5, cooling:'ONAF'},
+  'TX-500': {gv:'Dyn11', potencia:500,  conv:1.0, cooling:'ONAN'},
+  'TX-750': {gv:'Yyn0',  potencia:3000, conv:1.3, cooling:'ONAF'},
+  'TX-1000':{gv:'Dd0',   potencia:5000, conv:0.9, cooling:'ONAN'},
+};
+ 
+let G = {
+  running: false,
+  timeLeft: 900,
+  score: 0,
+  scoreBreakdown: [],
+  penalties: [],
+  selectedRole: null,
+  currentView: 'panel',
+ 
+  // Wind
+  windDir: 'NE',
+  windChangeTimer: 0,
+  windChangePeriod: 35,
+ 
+  // Aerogenerador
+  turbineDir: 'NE',
+  mlTrained: false,
+  mlConnected: false,
+  mlStep1done: false,
+  mlStep2done: false,
+  efficiency: 0,
+  kwGenerated: 0,
+  totalKwGenerated: 0,
+  energyHistory: [],
+ 
+  // Transformer
+  transformerModel: 'TX-90',
+  transformerConfigured: false,
+  transformerConv: 1.0,
+  transformerLoad: 0,
+  transformerBurned: false,
+  transformerBurnTimer: 0,
+  overloadTimer: 0,
+ 
+  // Substation
+  substationActive: false,
+  substationEverActive: false,
+ 
+  // Energy
+  kwConverted: 0,
+  peakActive: false,
+  peakTimer: 0,
+  peakSchedule: 0,
+  peakDuration: 0,
+ 
+  // Battery
+  battery: 0,
+  batteryRate: 0,
+ 
+  // Zones
+  zones: [],
+  zoneEventTimers: [],
+  zoneActiveEvents: [false,false,false,false],
+ 
+  // Generators
+  generators: [null,null,null],
+  genTimers: [0,0,0],
+ 
+  // Alerts
+  alerts: [],
+  alertCooldowns: {},
+ 
+  // Scoring helpers
+  zonePenaltyTimers: [0,0,0,0],
+  substationScore: 0,
+  kwScoreAccum: 0,
+  batteryScoreAccum: 0,
+  burnCount: 0,
+  confCount: 0,
+};
+ 
+// =====================================================================
+// INIT
+// =====================================================================
+function startRoleSelection(){
+  document.getElementById('lobby').classList.add('hidden');
+  document.getElementById('role-select').classList.remove('hidden');
+}
+ 
+function selectRole(role){
+  document.querySelectorAll('.role-card').forEach(c=>c.classList.remove('selected'));
+  event.currentTarget.classList.add('selected');
+  G.selectedRole = role;
+  document.getElementById('btn-confirm-role').classList.remove('hidden');
+}
+ 
+function confirmRole(){
+  if(!G.selectedRole) return;
+  document.getElementById('role-select').classList.add('hidden');
+  document.getElementById('header').classList.remove('hidden');
+  document.getElementById('game').style.display='flex';
+  initGame();
+  switchView(G.selectedRole);
+}
+ 
+function initGame(){
+  G.running = true;
+  G.transformerModel = Object.keys(TRANSFORMER_MODELS)[Math.floor(Math.random()*7)];
+  document.getElementById('transformer-model').textContent = G.transformerModel;
+  G.windDir = DIRS[Math.floor(Math.random()*8)];
+  G.turbineDir = DIRS[Math.floor(Math.random()*8)];
+  G.windChangePeriod = 20 + Math.floor(Math.random()*30);
+ 
+  // Init zones
+  G.zones = ZONE_DEFS.map(z=>({...z, coverage:0, slider:25}));
+  G.zoneEventTimers = [30+Math.random()*60, 30+Math.random()*60, 30+Math.random()*60, 30+Math.random()*60];
+ 
+  buildFileTree();
+  buildCityMap();
+  updateCompass();
+  updateTurbineUI();
+  updateEfficiency();
+ 
+  requestAnimationFrame(gameLoop);
+  notify('info','¡Partida iniciada! 15 minutos en el reloj.',4000);
+  notify('warn','Primero: configuren el transformador y entrenen el modelo IA.',6000);
+}
+ 
+// =====================================================================
+// MAIN GAME LOOP (runs ~every second)
+// =====================================================================
+let lastTick = 0;
+function gameLoop(ts){
+  if(!G.running) return;
+  if(ts - lastTick < 1000){ requestAnimationFrame(gameLoop); return; }
+  const dt = Math.min((ts - lastTick)/1000, 2);
+  lastTick = ts;
+ 
+  G.timeLeft -= dt;
+  if(G.timeLeft <= 0){ endGame(); return; }
+ 
+  tick(dt);
+  renderAll();
+  requestAnimationFrame(gameLoop);
+}
+ 
+function tick(dt){
+  // Wind change
+  G.windChangeTimer += dt;
+  if(G.windChangePeriod - G.windChangeTimer <= 5 && !G.alertCooldowns['wind_soon']){
+    addAlert('ALR','ALR-01','Cambio de viento en 5 segundos');
+    G.alertCooldowns['wind_soon'] = true;
+  }
+  if(G.windChangeTimer >= G.windChangePeriod){
+    changeWind();
+    G.windChangeTimer = 0;
+    G.windChangePeriod = 20+Math.floor(Math.random()*30);
+    delete G.alertCooldowns['wind_soon'];
+  }
+ 
+  // Peaks
+  if(G.substationActive){
+    G.peakSchedule -= dt;
+    if(G.peakSchedule <= 5 && !G.alertCooldowns['peak_soon']){
+      addAlert('ALR','ALR-02','Pico de energía en 5 segundos');
+      G.alertCooldowns['peak_soon'] = true;
+    }
+    if(G.peakSchedule <= 0 && !G.peakActive){
+      G.peakActive = true;
+      G.peakDuration = 15+Math.random()*10;
+      G.peakTimer = G.peakDuration;
+      notify('warn','⚡ ¡Pico de energía! Ajustá el factor de conversión.',4000);
+      delete G.alertCooldowns['peak_soon'];
+    }
+    if(G.peakActive){
+      G.peakTimer -= dt;
+      if(G.peakTimer <= 0){
+        G.peakActive = false;
+        G.peakSchedule = 30+Math.random()*60;
+      }
+    }
+  }
+ 
+  // Efficiency
+  updateEfficiency();
+ 
+  // kW generated
+  const peakBonus = G.peakActive ? 150 : 0;
+  if(G.mlConnected){
+    G.kwGenerated = Math.round(200*(G.efficiency/100) + peakBonus);
+  } else {
+    G.kwGenerated = 0;
+    if(!G.alertCooldowns['model_dc']){
+      addAlert('ERR','ERR-04','Modelo entrenado pero no conectado');
+      G.alertCooldowns['model_dc'] = true;
+    }
+  }
+  G.totalKwGenerated += G.kwGenerated * dt;
+  G.kwScoreAccum += G.kwGenerated * dt;
+  while(G.kwScoreAccum >= 1000){
+    G.score += 1;
+    G.kwScoreAccum -= 1000;
+    G.scoreBreakdown.push({label:'1000 kW generados',pts:+1});
+  }
+ 
+  // Transformer load
+  if(G.transformerConfigured && !G.transformerBurned && G.substationActive){
+    G.kwConverted = Math.round(G.kwGenerated * G.transformerConv);
+    const maxLoad = TRANSFORMER_MODELS[G.transformerModel].potencia;
+    G.transformerLoad = Math.min(200, Math.round((G.kwConverted / (maxLoad*2))*100));
+ 
+    if(G.transformerLoad > 100){
+      G.overloadTimer += dt;
+      const cooling = TRANSFORMER_MODELS[G.transformerModel].cooling;
+      const limit = cooling === 'ONAF' ? 30 : 15;
+      if(!G.alertCooldowns['overload']){
+        addAlert('ALR','ALR-03','Carga del transformador mayor al 90%');
+        G.alertCooldowns['overload'] = true;
+      }
+      if(G.overloadTimer >= limit){
+        burnTransformer();
+      }
+    } else {
+      G.overloadTimer = 0;
+      delete G.alertCooldowns['overload'];
+    }
+    if(G.transformerLoad > 90 && !G.alertCooldowns['load90']){
+      addAlert('ALR','ALR-03','Carga del transformador mayor al 90%');
+      G.alertCooldowns['load90'] = true;
+    } else if(G.transformerLoad <= 90){ delete G.alertCooldowns['load90']; }
+  } else {
+    G.kwConverted = 0;
+    G.transformerLoad = 0;
+  }
+ 
+  // Battery
+  if(G.substationActive && G.kwConverted > 0){
+    const chargeRate = G.kwConverted * 0.005;
+    // Demand
+    let totalDemand = 0;
+    G.zones.forEach((z,i)=>{
+      const d = z.demand * (G.zoneActiveEvents[i] ? z.mult : 1);
+      totalDemand += d;
+    });
+    const net = chargeRate - totalDemand;
+    G.battery = Math.max(0, Math.min(100, G.battery + net*dt));
+    G.batteryRate = net;
+  } else {
+    // drain
+    let totalDemand = 0;
+    G.zones.forEach((z,i)=>{
+      const d = z.demand * (G.zoneActiveEvents[i] ? z.mult : 1);
+      totalDemand += d;
+    });
+    G.battery = Math.max(0, G.battery - totalDemand*dt * 0.1);
+    G.batteryRate = -totalDemand * 0.1;
+  }
+ 
+  // Distribute to zones
+  distributeEnergy(dt);
+ 
+  // Zone events
+  ZONE_DEFS.forEach((zd,i)=>{
+    if(!zd.event) return;
+    G.zoneEventTimers[i] -= dt;
+    if(G.zoneEventTimers[i] <= 0){
+      G.zoneActiveEvents[i] = !G.zoneActiveEvents[i];
+      G.zoneEventTimers[i] = G.zoneActiveEvents[i] ? (20+Math.random()*25) : (30+Math.random()*60);
+      if(G.zoneActiveEvents[i]) notify('warn',`⚡ Evento en zona ${G.zones[i].name}!`,3000);
+    }
+  });
+ 
+  // Generator timers
+  G.generators.forEach((g,i)=>{
+    if(g !== null){
+      G.genTimers[i] -= dt;
+      if(G.genTimers[i] <= 0){
+        G.generators[i] = null;
+        notify('info',`GEN-${i+1} agotado.`,3000);
+      }
+    }
+  });
+ 
+  // Zone penalties
+  if(G.substationEverActive){
+    G.zones.forEach((z,i)=>{
+      if(z.coverage < 85){
+        G.zonePenaltyTimers[i] += dt;
+        if(G.zonePenaltyTimers[i] >= 30){
+          G.score = Math.max(0, G.score-1);
+          G.penalties.push({label:`Zona ${z.name} sin energía`,pts:-1});
+          G.zonePenaltyTimers[i] = 0;
+        }
+      } else {
+        G.zonePenaltyTimers[i] = 0;
+      }
+    });
+  }
+ 
+  // Energy score from battery
+  if(G.substationActive){
+    G.batteryScoreAccum += (G.kwConverted > 0 ? 10 : 0) * dt;
+    while(G.batteryScoreAccum >= 1000){
+      G.score += 1;
+      G.batteryScoreAccum -= 1000;
+      G.scoreBreakdown.push({label:'1000u batería entregadas',pts:+1});
+    }
+  }
+ 
+  // ML not trained alert
+  if(!G.mlTrained && !G.alertCooldowns['ml_no_train']){
+    addAlert('ALR','ALR-05','Aerogenerador no entrenó el modelo');
+    G.alertCooldowns['ml_no_train'] = true;
+  }
+ 
+  // Transformer not configured
+  if(!G.transformerConfigured && G.substationEverActive && !G.alertCooldowns['t_noconf']){
+    addAlert('ERR','ERR-08','Transformador no configurado');
+    G.alertCooldowns['t_noconf'] = true;
+  }
+}
+ 
+function distributeEnergy(dt){
+  const totalSlider = G.zones.reduce((a,z)=>a+z.slider,0)||100;
+  G.zones.forEach((z,i)=>{
+    const demandNow = z.demand * (G.zoneActiveEvents[i] ? z.mult : 1);
+    const share = (z.slider/totalSlider) * G.battery;
+    const genBonus = G.generators[i] !== null ? demandNow*0.9 : 0;
+    const covered = Math.min(share + genBonus, demandNow);
+    const pct = demandNow > 0 ? Math.round((covered/demandNow)*100) : 0;
+    if(!G.substationActive && !G.generators.some((g,gi)=>G.generators[gi]===i)){
+      z.coverage = Math.max(0, z.coverage - 8*dt);
+    } else {
+      z.coverage = Math.min(100, pct);
+    }
+    // Low zone alert
+    if(z.coverage < 30 && G.substationEverActive && !G.alertCooldowns['zone_'+i]){
+      addAlert('ALR','ALR-04',`Zona ${z.name} en estado crítico`);
+      G.alertCooldowns['zone_'+i] = true;
+      setTimeout(()=>{ delete G.alertCooldowns['zone_'+i]; }, 15000);
+    }
+  });
+}
+ 
+// =====================================================================
+// WIND & TURBINE
+// =====================================================================
+function changeWind(){
+  const current = DIRS.indexOf(G.windDir);
+  let next;
+  do { next = Math.floor(Math.random()*8); } while(next===current);
+  G.windDir = DIRS[next];
+  notify('info',`💨 Viento cambió a ${G.windDir}`,3000);
+  updateCompass();
+}
+ 
+function updateCompass(){
+  const angle = DIR_ANGLES[G.windDir];
+  document.getElementById('compass-needle').style.transform = `rotate(${angle}deg)`;
+  document.getElementById('wind-dir-text').textContent = G.windDir;
+}
+ 
+function orientTurbine(dir){
+  if(dir==='center') return;
+  G.turbineDir = dir;
+  updateTurbineUI();
+  updateEfficiency();
+  document.querySelectorAll('.dir-btn').forEach(b=>{
+    b.classList.toggle('active', b.textContent===dir);
+  });
+}
+ 
+function updateTurbineUI(){
+  const angle = DIR_ANGLES[G.turbineDir]||0;
+  document.getElementById('turbine-rotor').setAttribute('transform',`rotate(${angle},50,50)`);
+  document.getElementById('turbine-pointer').setAttribute('transform',`rotate(${angle},50,50)`);
+  document.getElementById('turbine-orientation-text').textContent = G.turbineDir;
+}
+ 
+function updateEfficiency(){
+  const wi = DIRS.indexOf(G.windDir);
+  const ti = DIRS.indexOf(G.turbineDir);
+  let diff = Math.abs(wi-ti);
+  if(diff>4) diff=8-diff;
+  const effMap = [100,85,60,30,0];
+  G.efficiency = effMap[diff]||0;
+  const badge = document.getElementById('efficiency-badge');
+  if(badge){
+    badge.textContent = G.efficiency+'%';
+    badge.style.background = G.efficiency>=85?'#052e16':G.efficiency>=50?'#1a1a00':'#1a0000';
+    badge.style.color = G.efficiency>=85?'#22c55e':G.efficiency>=50?'#facc15':'#f87171';
+  }
+}
+ 
+// =====================================================================
+// ML TRAINING
+// =====================================================================
+let mlProgress = 0;
+function trainStep(step){
+  if(step===1){
+    mlProgress = Math.max(mlProgress,1);
+    document.getElementById('ml-step-1').classList.add('done');
+    document.getElementById('gesture1-preview').textContent='✅ 4 muestras capturadas';
+    G.mlStep1done = true;
+    notify('success','Clase "izquierda" cargada.',2000);
+  } else if(step===2){
+    if(!G.mlStep1done){ notify('warn','Primero completá el paso 1.',2000); return; }
+    mlProgress = Math.max(mlProgress,2);
+    document.getElementById('ml-step-2').classList.add('done');
+    document.getElementById('gesture2-preview').textContent='✅ 4 muestras capturadas';
+    G.mlStep2done = true;
+    notify('success','Clase "derecha" cargada.',2000);
+  }
+}
+ 
+function trainModel(){
+  if(!G.mlStep1done||!G.mlStep2done){ notify('warn','Completá ambas clases primero.',2000); return; }
+  const acc = 88+Math.floor(Math.random()*12);
+  document.getElementById('ml-accuracy').innerHTML = `Precisión: <span style="color:var(--green);font-weight:700">${acc}%</span>`;
+  document.getElementById('ml-step-3').classList.add('done');
+  document.getElementById('btn-export-model').style.display='inline-block';
+  G.mlTrained = true;
+  notify('success','¡Modelo entrenado! Exportalo para continuar.',3000);
+}
+ 
+function exportModel(){
+  G.mlTrained = true;
+  document.getElementById('ml-status-chip').textContent='Entrenado ✓';
+  document.getElementById('ml-status-chip').className='status-chip ok';
+  notify('success','Modelo exportado. Avisale al programador para conectarlo.',4000);
+  delete G.alertCooldowns['ml_no_train'];
+}
+ 
+// =====================================================================
+// PROGRAMMER
+// =====================================================================
+function programAero(){
+  if(!G.mlTrained){ notify('warn','El aerogenerador aún no exportó el modelo.',3000); return; }
+  G.mlConnected = true;
+  document.getElementById('model-connected-chip').textContent='✓ Modelo conectado';
+  document.getElementById('model-connected-chip').className='status-chip ok';
+  document.getElementById('aero-prog-status').textContent='Conectado ✓';
+  document.getElementById('aero-prog-status').className='status-chip ok';
+  delete G.alertCooldowns['model_dc'];
+  notify('success','Aerogenerador programado. El modelo IA controla el movimiento.',3000);
+}
+ 
+function programTransformer(){
+  const gv = document.getElementById('prog-gv').value;
+  const pot = parseInt(document.getElementById('prog-potencia').value);
+  const conv = parseFloat(document.getElementById('prog-conv').value);
+  const cooling = document.getElementById('prog-cooling').value;
+  const correct = TRANSFORMER_MODELS[G.transformerModel];
+  const ok = gv===correct.gv && pot===correct.potencia && cooling===correct.cooling;
+  if(ok){
+    G.transformerConfigured = true;
+    G.transformerConv = conv;
+    document.getElementById('transf-prog-status').textContent='Configurado ✓';
+    document.getElementById('transf-prog-status').className='status-chip ok';
+    document.getElementById('transformer-status-chip').textContent='Configurado';
+    document.getElementById('transformer-status-chip').className='status-chip ok';
+    G.score += 2;
+    G.confCount++;
+    G.scoreBreakdown.push({label:'Transformador configurado',pts:+2});
+    delete G.alertCooldowns['t_noconf'];
+    notify('success','+2 pts — Transformador configurado correctamente.',4000);
+  } else {
+    notify('danger','Datos incorrectos. Consultá al técnico especialista.',4000);
+    addAlert('ERR','ERR-08','Transformador mal configurado');
+  }
+}
+ 
+function updateConvFactor(val){
+  G.transformerConv = parseFloat(val);
+  document.getElementById('conv-display').textContent = parseFloat(val).toFixed(1);
+  document.getElementById('prog-conv').value = val;
+}
+ 
+function activateSubstation(){
+  if(!G.transformerConfigured){ notify('warn','Primero configurá el transformador.',3000); return; }
+  if(!G.mlConnected){ notify('warn','El modelo IA no está conectado.',3000); return; }
+  G.substationActive = true;
+  if(!G.substationEverActive){
+    G.substationEverActive = true;
+    G.score += 1;
+    G.scoreBreakdown.push({label:'Subestación activada',pts:+1});
+    G.peakSchedule = 30+Math.random()*60;
+    notify('success','+1 pt — ¡Subestación activa! Comenzando generación.',4000);
+  }
+  document.getElementById('subst-prog-status').textContent='Activa ✓';
+  document.getElementById('subst-prog-status').className='status-chip ok';
+  document.getElementById('substation-status').textContent='🟢 Activa';
+  document.getElementById('substation-status').className='status-chip ok';
+}
+ 
+// =====================================================================
+// TRANSFORMER EVENTS
+// =====================================================================
+function replaceTransformer(){
+  const models = Object.keys(TRANSFORMER_MODELS);
+  let newModel;
+  do { newModel = models[Math.floor(Math.random()*models.length)]; } while(newModel===G.transformerModel);
+  G.transformerModel = newModel;
+  G.transformerBurned = false;
+  G.transformerConfigured = false;
+  G.transformerLoad = 0;
+  G.overloadTimer = 0;
+  G.substationActive = false;
+  document.getElementById('transformer-model').textContent = G.transformerModel;
+  document.getElementById('transformer-status-chip').textContent='No config.';
+  document.getElementById('transformer-status-chip').className='status-chip pend';
+  document.getElementById('transf-prog-status').textContent='No configurado';
+  document.getElementById('transf-prog-status').className='status-chip pend';
+  document.getElementById('substation-status').textContent='⚪ Inactiva';
+  document.getElementById('substation-status').className='status-chip pend';
+  notify('warn',`Transformador reemplazado: ${G.transformerModel}. ¡Configuralo!`,5000);
+  addAlert('ERR','ERR-01','Transformador reemplazado — re-configurar');
+}
+ 
+function burnTransformer(){
+  G.transformerBurned = true;
+  G.substationActive = false;
+  G.kwConverted = 0;
+  G.score = Math.max(0, G.score-5);
+  G.penalties.push({label:'Transformador quemado',pts:-5});
+  addAlert('ERR','ERR-01','Transformador quemado — reemplazar');
+  notify('danger','🔥 ¡El transformador se quemó! -5 pts. Reemplazarlo desde el Panel.',5000);
+  G.burnCount++;
+}
+ 
+// =====================================================================
+// DISTRIBUIDOR
+// =====================================================================
+function buildCityMap(){
+  const map = document.getElementById('city-map');
+  map.innerHTML='';
+  G.zones.forEach((z,i)=>{
+    const card = document.createElement('div');
+    card.className='zone-card';
+    card.id=`zone-card-${i}`;
+    card.innerHTML=`
+      <div class="zone-name">${z.name}</div>
+      <div class="zone-coverage" id="zone-cov-${i}">0%</div>
+      <div class="zone-demand" id="zone-dem-${i}">Demanda base: ${z.demand} u/s</div>
+      <input type="range" class="zone-slider" min="0" max="100" value="25" 
+        oninput="G.zones[${i}].slider=parseInt(this.value);document.getElementById('zone-slider-val-${i}').textContent=this.value+'%'">
+      <div style="font-size:11px;color:var(--muted)">Asignación: <span id="zone-slider-val-${i}">25%</span></div>
+    `;
+    map.appendChild(card);
+  });
+}
+ 
+function activateGen(n){
+  const idx = n-1;
+  if(G.generators[idx]!==null){ notify('warn',`GEN-${n} ya está en uso.`,2000); return; }
+  if(!G.substationActive){ notify('warn','La subestación debe estar activa.',2000); return; }
+  // assign to most critical zone
+  let worstI=0, worstCov=100;
+  G.zones.forEach((z,i)=>{ if(z.coverage<worstCov){ worstCov=z.coverage; worstI=i; } });
+  G.generators[idx] = worstI;
+  G.genTimers[idx] = 30;
+  document.getElementById(`gen-${n}`).disabled=true;
+  document.getElementById(`gen-${n}`).textContent=`✓ GEN-${n} → ${G.zones[worstI].name}`;
+  notify('success',`GEN-${n} activado en zona ${G.zones[worstI].name} (30s).`,3000);
+}
+ 
+// =====================================================================
+// TÉCNICO ESPECIALISTA
+// =====================================================================
+const ALERT_MEANINGS = {
+  'ALR-01':'Cambio de dirección del viento inminente (5 seg). El aerogenerador debe reorientarse.',
+  'ALR-02':'Pico de energía en 5 segundos. El programador debe bajar el factor de conversión.',
+  'ALR-03':'Carga del transformador >90%. Ajustar conversión o bajar eficiencia del aerogenerador.',
+  'ALR-04':'Zona en estado crítico o sin energía. Redistribuir o activar generador de emergencia.',
+  'ALR-05':'El aerogenerador no entrenó el modelo. Iniciar entrenamiento IA.',
+  'ERR-01':'Transformador quemado. Reemplazar desde panel de control y reconfigurar.',
+  'ERR-02':'Subestación inactiva. El programador debe activarla.',
+  'ERR-04':'Modelo entrenado pero no conectado. El programador debe programar los bloques.',
+  'ERR-05':'Transformador OK pero subestación inactiva. Activar subestación.',
+  'ERR-06':'Intermitencia energética >1 min en zona. Redistribuir o activar generador.',
+  'ERR-08':'Transformador no configurado o mal configurado. Verificar datos con el técnico.',
+};
+ 
+function buildFileTree(){
+  const tree = document.getElementById('file-tree');
+  tree.innerHTML='';
+  Object.keys(TRANSFORMER_MODELS).forEach(m=>{
+    const item = document.createElement('div');
+    item.className='file-item';
+    item.innerHTML=`📄 ${m} — Ficha técnica.txt`;
+    item.ondblclick=()=>openDoc(m);
+    item.onclick=()=>{ document.querySelectorAll('.file-item').forEach(f=>f.classList.remove('selected')); item.classList.add('selected'); };
+    tree.appendChild(item);
+  });
+  const sepItem = document.createElement('div');
+  sepItem.className='file-item';
+  sepItem.innerHTML=`📁 Alertas del sistema`;
+  sepItem.ondblclick=()=>openAlertsDoc();
+  tree.appendChild(sepItem);
+}
+ 
+function openDoc(model){
+  const data = TRANSFORMER_MODELS[model];
+  const viewer = document.getElementById('doc-viewer');
+  const active = model===G.transformerModel ? ' ← ¡ESTE ES EL ACTIVO!' : '';
+  viewer.innerHTML=`
+    <div style="color:var(--blue);font-weight:700;margin-bottom:10px">📄 Ficha Técnica: ${model}${active}</div>
+    <div class="doc-row"><span class="doc-key">Modelo</span><span class="doc-val">${model}</span></div>
+    <div class="doc-row"><span class="doc-key">Grupo vectorial</span><span class="doc-val">${data.gv}</span></div>
+    <div class="doc-row"><span class="doc-key">Potencia</span><span class="doc-val">${data.potencia} kVA</span></div>
+    <div class="doc-row"><span class="doc-key">Valor de conversión</span><span class="doc-val">${data.conv}</span></div>
+    <div class="doc-row"><span class="doc-key">Sistema de enfriamiento</span><span class="doc-val">${data.cooling}</span></div>
+    <div style="margin-top:10px;padding:8px;background:#1a2235;border-radius:6px;font-size:11px;color:var(--muted)">
+      ONAN: 15s sobrecarga máx. | ONAF: 30s sobrecarga máx.
+    </div>
+  `;
+  // Update tech alerts
+  const techAlerts = document.getElementById('tech-alerts');
+  techAlerts.innerHTML=`<div style="color:var(--green);font-size:13px">Datos enviados al programador ✓</div>`;
+}
+ 
+function openAlertsDoc(){
+  const viewer = document.getElementById('doc-viewer');
+  viewer.innerHTML=`<div style="color:var(--blue);font-weight:700;margin-bottom:10px">📋 Tabla de Alertas del Sistema</div>` +
+    Object.entries(ALERT_MEANINGS).map(([code,desc])=>
+      `<div class="doc-row"><span class="doc-key" style="color:${code.startsWith('ERR')?'var(--red)':'var(--yellow)'}">${code}</span><span style="font-size:11px;color:#e0e8ff">${desc}</span></div>`
+    ).join('');
+}
+ 
+// =====================================================================
+// ALERTS
+// =====================================================================
+function addAlert(type, code, msg){
+  G.alerts = G.alerts.filter(a=>a.code!==code);
+  G.alerts.unshift({type,code,msg,ts:Date.now()});
+  if(G.alerts.length>10) G.alerts=G.alerts.slice(0,10);
+  renderAlerts();
+  // Tech alerts
+  const techAlerts = document.getElementById('tech-alerts');
+  if(techAlerts){
+    techAlerts.innerHTML=`<div style="color:var(--yellow);font-size:13px">⚠ Alerta recibida: <strong>${code}</strong><br><span style="color:var(--muted)">${ALERT_MEANINGS[code]||msg}</span></div>`;
+  }
+}
+ 
+function renderAlerts(){
+  const box = document.getElementById('alerts-box');
+  if(!box) return;
+  if(G.alerts.length===0){ box.innerHTML='<div style="color:var(--muted);font-size:12px">Sin alertas activas…</div>'; return; }
+  box.innerHTML=G.alerts.map(a=>
+    `<div class="alert-item ${a.type.toLowerCase()}">
+      <div class="alert-dot" style="background:${a.type==='ERR'?'var(--red)':'var(--yellow)'}"></div>
+      <strong>${a.code}</strong>&nbsp;${a.msg}
+    </div>`
+  ).join('');
+}
+ 
+// =====================================================================
+// RENDER ALL
+// =====================================================================
+function renderAll(){
+  // Timer
+  const m = Math.floor(G.timeLeft/60).toString().padStart(2,'0');
+  const s = Math.floor(G.timeLeft%60).toString().padStart(2,'0');
+  document.getElementById('hdr-timer').textContent=`${m}:${s}`;
+  const timerEl = document.getElementById('timer-display');
+  timerEl.style.color = G.timeLeft<60?'var(--red)':G.timeLeft<180?'var(--yellow)':'var(--green)';
+ 
+  // Score
+  document.getElementById('hdr-score').textContent = G.score;
+ 
+  // Panel
+  updateCompass();
+  const bar = document.getElementById('transformer-bar');
+  if(bar){
+    bar.style.width=Math.min(G.transformerLoad,100)+'%';
+    bar.className='bar-fill '+(G.transformerLoad>100?'crit':G.transformerLoad>90?'warn':'ok');
+  }
+  const pct = document.getElementById('transformer-pct');
+  if(pct) pct.textContent=G.transformerLoad+'%';
+ 
+  const kwCur = document.getElementById('kw-current');
+  if(kwCur) kwCur.textContent=G.kwGenerated+' kW';
+  const kwTot = document.getElementById('kw-total');
+  if(kwTot) kwTot.textContent=Math.round(G.totalKwGenerated)+' kW';
+ 
+  // Energy chart
+  G.energyHistory.push(G.kwGenerated);
+  if(G.energyHistory.length>60) G.energyHistory.shift();
+  drawEnergyChart();
+ 
+  // Transformer status
+  if(G.transformerBurned){
+    const sc = document.getElementById('transformer-status-chip');
+    if(sc){ sc.textContent='🔥 Quemado'; sc.className='status-chip err'; }
+  }
+ 
+  // Battery
+  const bf = document.getElementById('battery-fill');
+  if(bf){ bf.style.height=G.battery+'%'; bf.style.background=G.battery<20?'var(--red)':G.battery<50?'var(--yellow)':'var(--green)'; }
+  const bl = document.getElementById('battery-level');
+  if(bl) bl.textContent=Math.round(G.battery);
+  const br = document.getElementById('battery-rate');
+  if(br){ br.textContent=(G.batteryRate>=0?'+':'')+G.batteryRate.toFixed(1)+' u/s'; br.style.color=G.batteryRate>=0?'var(--teal)':'var(--red)'; }
+ 
+  // Zones
+  G.zones.forEach((z,i)=>{
+    const cov = document.getElementById(`zone-cov-${i}`);
+    const card = document.getElementById(`zone-card-${i}`);
+    const dem = document.getElementById(`zone-dem-${i}`);
+    if(cov) cov.textContent=Math.round(z.coverage)+'%';
+    const demNow = z.demand * (G.zoneActiveEvents[i] ? z.mult : 1);
+    if(dem) dem.textContent=`Demanda: ${demNow.toFixed(0)} u/s${G.zoneActiveEvents[i]?' ⚡ Evento!':''}`;
+    if(card){
+      card.className='zone-card ' +
+        (z.coverage>=85?'illuminated':z.coverage>=30?'partial':z.coverage>=1?'critical':'dark');
+    }
+  });
+}
+ 
+function drawEnergyChart(){
+  const canvas = document.getElementById('energy-canvas');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W=canvas.width, H=canvas.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#0a0e1a';
+  ctx.fillRect(0,0,W,H);
+  if(G.energyHistory.length<2) return;
+  const max = Math.max(400, ...G.energyHistory);
+  ctx.beginPath();
+  ctx.strokeStyle='#22c55e';
+  ctx.lineWidth=2;
+  G.energyHistory.forEach((v,i)=>{
+    const x=i*(W/59), y=H-(v/max)*(H-8)-4;
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+  // Peak highlight
+  if(G.peakActive){
+    ctx.fillStyle='rgba(250,204,21,0.1)';
+    ctx.fillRect(W-20,0,20,H);
+  }
+}
+ 
+// =====================================================================
+// END GAME
+// =====================================================================
+function endGame(){
+  G.running = false;
+  // Final bonuses/penalties
+  let allIlluminated = G.zones.every(z=>z.coverage>=85);
+  if(allIlluminated){
+    G.score += 15;
+    G.scoreBreakdown.push({label:'Ciudad completamente iluminada',pts:+15});
+  } else {
+    G.zones.forEach(z=>{
+      if(z.coverage<85){
+        G.score -= 3;
+        G.penalties.push({label:`Zona ${z.name} no iluminada al final`,pts:-3});
+      }
+    });
+  }
+  G.score = Math.max(0, G.score);
+ 
+  document.getElementById('game').style.display='none';
+  document.getElementById('header').classList.add('hidden');
+  const ss = document.getElementById('score-screen');
+  ss.style.display='flex';
+  document.getElementById('final-score-big').textContent = G.score;
+ 
+  const breakdown = document.getElementById('score-breakdown');
+  const allEvents = [...G.scoreBreakdown.slice(-20), ...G.penalties.slice(-10)];
+  breakdown.innerHTML='<div style="font-size:14px;font-weight:700;margin-bottom:10px">Desglose de puntaje</div>'+
+    allEvents.map(e=>`<div class="score-row"><span>${e.label}</span><span class="${e.pts>0?'score-pos':'score-neg'}">${e.pts>0?'+':''}${e.pts}</span></div>`).join('')+
+    `<div class="score-row" style="margin-top:8px;font-weight:700"><span>TOTAL</span><span style="color:var(--yellow);font-size:16px">${G.score}</span></div>`;
+}
+ 
+function restartGame(){
+  location.reload();
+}
+ 
+// =====================================================================
+// UI HELPERS
+// =====================================================================
+function showRoleTab(){
+  document.getElementById('header').classList.add('hidden');
+  document.getElementById('game').style.display='none';
+  document.getElementById('role-select').classList.remove('hidden');
+}
+ 
+function switchView(role){
+  G.currentView = role;
+  document.querySelectorAll('.role-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.role-tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('view-'+role)?.classList.add('active');
+  document.getElementById('tab-'+role)?.classList.add('active');
+}
+ 
+function openHelp(){
+  document.getElementById('help-modal').classList.remove('hidden');
+}
+ 
+function notify(type, msg, duration=3000){
+  const stack = document.getElementById('notif-stack');
+  const el = document.createElement('div');
+  el.className=`notif ${type}`;
+  el.textContent=msg;
+  stack.appendChild(el);
+  setTimeout(()=>el.remove(), duration);
+}
+</script>
+</body>
+</html>
+ 
+
